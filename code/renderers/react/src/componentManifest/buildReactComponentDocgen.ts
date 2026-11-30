@@ -24,6 +24,7 @@ import {
   type ResolvedSubcomponent,
   extractStorySnippets,
 } from './resolveComponents.ts';
+import { isPackageImportId } from './resolveComponentPath.ts';
 import { cachedFindUp, cachedReadTextFileSync } from './utils.ts';
 
 export type DocgenEngine = 'react-docgen' | 'react-docgen-typescript' | 'react-component-meta';
@@ -264,9 +265,14 @@ export function buildStoryDocsFromResolved({
     withTemplate
   );
   // An arg value that kept the name another module gave it only compiles once the import block
-  // names that module too. `packageName` rewriting is for the component, so those refs opt out of
-  // it. They come after the component refs, so a name both declare keeps the package import.
-  const argRefs = storyEntries.imports.map((ref) => ({ ...ref, isPackage: true }));
+  // names that module too. Bare package specifiers (e.g. lucide-react) keep their source;
+  // relative paths and tsconfig aliases get the same packageName rewrite as component refs.
+  // Arg refs come after the component refs, so a name both declare keeps the first source.
+  const basedir = path.dirname(storyPath);
+  const argRefs = storyEntries.imports.map((ref) => ({
+    ...ref,
+    isPackage: Boolean(ref.importId && isPackageImportId(ref.importId, basedir)),
+  }));
   const imports =
     buildImportStatements({ refs: [...allComponents, ...argRefs], packageName })
       .join('\n')

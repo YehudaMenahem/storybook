@@ -267,7 +267,99 @@ describe('buildStoryDocsPayload', () => {
     );
 
     expect(payload!.import).toBe(
-      `import { Button, Check } from 'my-lib';\nimport * as Icons from './icons';`
+      `import * as Icons from 'my-lib';\nimport { Button, Check } from 'my-lib';`
+    );
+  });
+
+  it('rewrites a relative arg value import to the package name', async () => {
+    tempDir = createTempDir('story-docs-arg-relative');
+    const files = writeFiles(tempDir, {
+      'package.json': JSON.stringify({ name: 'my-lib' }),
+      'constants.ts': `export const RELATIVE_LABEL = 'from-relative';`,
+      'Button.tsx': dedent`
+        import React from 'react';
+        export const Button = (_props: { label?: string }) => <button />;
+      `,
+      'Button.stories.tsx': dedent`
+        import React from 'react';
+        import { Button } from './Button';
+        import { RELATIVE_LABEL } from './constants';
+        export default { component: Button, title: 'Actions/Button' };
+        export const WithLabel = { args: { label: RELATIVE_LABEL } };
+      `,
+    });
+
+    const payload = await buildStoryDocsPayload(
+      { entry: makeStoryIndexEntry(files['Button.stories.tsx'], 'Actions/Button') },
+      { resolvePath: (p) => (path.isAbsolute(p) ? p : path.join(tempDir!, p)) }
+    );
+
+    expect(payload!.import).toBe(`import { Button, RELATIVE_LABEL } from 'my-lib';`);
+  });
+
+  it('rewrites a tsconfig paths alias arg value import to the package name', async () => {
+    tempDir = createTempDir('story-docs-arg-alias');
+    const files = writeFiles(tempDir, {
+      'package.json': JSON.stringify({ name: 'my-lib' }),
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: {
+          jsx: 'react-jsx',
+          baseUrl: '.',
+          paths: { '@/*': ['./*'] },
+        },
+        include: ['./**/*.ts', './**/*.tsx'],
+      }),
+      'constants.ts': `export const ALIAS_LABEL = 'from-alias';`,
+      'Button.tsx': dedent`
+        import React from 'react';
+        export const Button = (_props: { label?: string }) => <button />;
+      `,
+      'Button.stories.tsx': dedent`
+        import React from 'react';
+        import { Button } from './Button';
+        import { ALIAS_LABEL } from '@/constants';
+        export default { component: Button, title: 'Actions/Button' };
+        export const WithLabel = { args: { label: ALIAS_LABEL } };
+      `,
+    });
+
+    const payload = await buildStoryDocsPayload(
+      { entry: makeStoryIndexEntry(files['Button.stories.tsx'], 'Actions/Button') },
+      { resolvePath: (p) => (path.isAbsolute(p) ? p : path.join(tempDir!, p)) }
+    );
+
+    expect(payload!.import).toBe(`import { Button, ALIAS_LABEL } from 'my-lib';`);
+  });
+
+  it('keeps a bare package arg value import unchanged', async () => {
+    tempDir = createTempDir('story-docs-arg-package');
+    const files = writeFiles(tempDir, {
+      'package.json': JSON.stringify({ name: 'my-lib' }),
+      'node_modules/lucide-react/package.json': JSON.stringify({
+        name: 'lucide-react',
+        main: 'index.js',
+      }),
+      'node_modules/lucide-react/index.js': "exports.ICON_NAME = 'clock';",
+      'Button.tsx': dedent`
+        import React from 'react';
+        export const Button = (_props: { icon?: string }) => <button />;
+      `,
+      'Button.stories.tsx': dedent`
+        import React from 'react';
+        import { Button } from './Button';
+        import { ICON_NAME } from 'lucide-react';
+        export default { component: Button, title: 'Actions/Button' };
+        export const WithIcon = { args: { icon: ICON_NAME } };
+      `,
+    });
+
+    const payload = await buildStoryDocsPayload(
+      { entry: makeStoryIndexEntry(files['Button.stories.tsx'], 'Actions/Button') },
+      { resolvePath: (p) => (path.isAbsolute(p) ? p : path.join(tempDir!, p)) }
+    );
+
+    expect(payload!.import).toBe(
+      `import { Button } from 'my-lib';\nimport { ICON_NAME } from 'lucide-react';`
     );
   });
 
