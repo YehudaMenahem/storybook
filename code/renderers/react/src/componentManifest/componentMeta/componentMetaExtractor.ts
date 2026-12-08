@@ -774,14 +774,18 @@ function serializeType(
     const nonUndefinedTypes = type.types.filter(
       (t) => !(t.getFlags() & typescript.TypeFlags.Undefined)
     );
+    // Drop `null` too so `'a' | 'b' | null` becomes an enum (select/radio), not `other`.
+    const nonNullishTypes = nonUndefinedTypes.filter(
+      (t) => !(t.getFlags() & typescript.TypeFlags.Null)
+    );
 
     // `boolean` is modeled as the union `true | false`. For optional props the implicit
     // `| undefined` keeps this a union, so `typeToString` would yield `boolean | undefined`
     // (mapped to `other` downstream). Collapse the boolean-literal pair back to `boolean`.
-    const booleanLiterals = nonUndefinedTypes.filter(
+    const booleanLiterals = nonNullishTypes.filter(
       (t) => t.getFlags() & typescript.TypeFlags.BooleanLiteral
     );
-    if (booleanLiterals.length === 2 && booleanLiterals.length === nonUndefinedTypes.length) {
+    if (booleanLiterals.length === 2 && booleanLiterals.length === nonNullishTypes.length) {
       return { name: 'boolean' };
     }
 
@@ -792,7 +796,7 @@ function serializeType(
       const index = declaredLiterals.indexOf(member.value as string | number);
       return index === -1 ? declaredLiterals.length : index;
     };
-    const literalMembers = nonUndefinedTypes
+    const literalMembers = nonNullishTypes
       .filter(isLiteralType)
       .toSorted(
         (a, b) =>
@@ -801,7 +805,7 @@ function serializeType(
           compareNumericOrByCodeUnit(a.value, b.value)
       );
 
-    if (literalMembers.length > 0 && literalMembers.length === nonUndefinedTypes.length) {
+    if (literalMembers.length > 0 && literalMembers.length === nonNullishTypes.length) {
       const rawParts = literalMembers.map((m) => checker.typeToString(m));
       return {
         name: 'enum',
@@ -812,33 +816,31 @@ function serializeType(
       };
     }
 
-    // For optional props with a single non-undefined type, serialize that type directly.
-    // This strips the implicit `| undefined` added by strictNullChecks without any string
-    // manipulation, so nested `| undefined` in generics (e.g. `Record<string, number |
-    // undefined>`) is preserved correctly.
+    // A nullable array keeps TypeScript's name, but its array member still supplies the element
+    // type so the args table can offer the array control. Checked before the single-type strip
+    // so optional `T[] | null` does not lose `| null` in the summarized name.
+    if (
+      nonNullishTypes.length === 1 &&
+      nonNullishTypes.length < nonUndefinedTypes.length &&
+      isArrayType(nonNullishTypes[0])
+    ) {
+      return {
+        name: checker.typeToString(type),
+        element: serializeElement(typescript, checker, nonNullishTypes[0], depth),
+      };
+    }
+
+    // For optional props with a single non-nullish type, serialize that type directly.
+    // This strips the implicit `| undefined` (and explicit `| null`) added by
+    // strictNullChecks without any string manipulation, so nested `| undefined` in
+    // generics (e.g. `Record<string, number | undefined>`) is preserved correctly.
     //
     // For multi-member unions we don't strip — reconstructing TypeScript's typeToString
     // behavior (boolean collapsing, parenthesization, ordering) is fragile and error-prone.
     // The `required: false` field already captures optionality; keeping `| undefined` in
     // the type name for these rare cases is the safest choice.
-    if (
-      !isRequired &&
-      nonUndefinedTypes.length === 1 &&
-      nonUndefinedTypes.length < type.types.length
-    ) {
-      return serializeLeaf(typescript, checker, nonUndefinedTypes[0], depth);
-    }
-
-    // A nullable array keeps TypeScript's name, but its array member still supplies the element
-    // type so the args table can offer the array control.
-    const nonNullishTypes = nonUndefinedTypes.filter(
-      (t) => !(t.getFlags() & typescript.TypeFlags.Null)
-    );
-    if (nonNullishTypes.length === 1 && isArrayType(nonNullishTypes[0])) {
-      return {
-        name: checker.typeToString(type),
-        element: serializeElement(typescript, checker, nonNullishTypes[0], depth),
-      };
+    if (!isRequired && nonNullishTypes.length === 1 && nonNullishTypes.length < type.types.length) {
+      return serializeLeaf(typescript, checker, nonNullishTypes[0], depth);
     }
   }
 

@@ -353,6 +353,54 @@ describe('prop extraction', () => {
       });
     });
 
+    it('extracts string literal union with null as enum', async () => {
+      const entry = await extract(
+        'Button',
+        dedent`
+          import React from 'react';
+          interface Props { size: 'sm' | 'md' | 'lg' | null }
+          export const Button = (props: Props) => <button />;
+        `
+      );
+
+      expect(entry.component?.reactComponentMeta).toMatchObject({
+        props: {
+          size: {
+            required: true,
+            type: {
+              name: 'enum',
+              raw: '"sm" | "md" | "lg"',
+              value: [{ value: '"sm"' }, { value: '"md"' }, { value: '"lg"' }],
+            },
+          },
+        },
+      });
+    });
+
+    it('extracts optional string literal union with null and undefined as enum', async () => {
+      const entry = await extract(
+        'Button',
+        dedent`
+          import React from 'react';
+          interface Props { size?: 'sm' | 'md' | 'lg' | null }
+          export const Button = (props: Props) => <button />;
+        `
+      );
+
+      expect(entry.component?.reactComponentMeta).toMatchObject({
+        props: {
+          size: {
+            required: false,
+            type: {
+              name: 'enum',
+              raw: '"sm" | "md" | "lg"',
+              value: [{ value: '"sm"' }, { value: '"md"' }, { value: '"lg"' }],
+            },
+          },
+        },
+      });
+    });
+
     it('extracts number literal union as enum', async () => {
       const entry = await extract(
         'Grid',
